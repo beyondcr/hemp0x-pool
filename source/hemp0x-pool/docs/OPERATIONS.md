@@ -68,6 +68,9 @@ Recovery policy:
 - Proactive memory restarts defer while a recent payout lock is present. A lock
   older than ten minutes does not indefinitely prevent recovery. This is an
   advisory check, not an atomic lock against a new payout starting.
+- Failed RPC probes during a recent payout receive up to five minutes of grace
+  before daemon recovery. Wallet sends can hold Core locks beyond the probe
+  timeout. Recovery still proceeds if RPC remains unresponsive after that window.
 - Payout and consolidation workers are not restarted or modified. If daemon
   interruption leaves an ambiguous broadcast, the payout worker's fail-closed
   behavior still requires reconciliation. The watchdog never replays it.

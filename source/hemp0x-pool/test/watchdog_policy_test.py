@@ -44,7 +44,23 @@ class WatchdogPolicy(unittest.TestCase):
         self.assertIsNone(self.three(anonymous_bytes=100, payout_busy=True)[1])
 
     def test_unresponsive_rpc_can_recover_despite_blocked_payout(self):
-        self.assertEqual(self.three(rpc_ok=False, payout_busy=True)[1], 'daemon')
+        state, action, _ = self.three(rpc_ok=False, payout_busy=True)
+        self.assertIsNone(action)
+        self.assertEqual(self.tick(state, now=100300, rpc_ok=False, payout_busy=True)[1], 'daemon')
+
+    def test_payout_grace_expires_even_while_lock_remains_busy(self):
+        state, _, _ = self.three(rpc_ok=False, payout_busy=True)
+        self.assertIsNone(self.tick(state, now=100299, rpc_ok=False, payout_busy=True)[1])
+        self.assertEqual(self.tick(state, now=100301, rpc_ok=False, payout_busy=True)[1], 'daemon')
+
+    def test_rpc_recovery_clears_payout_grace(self):
+        state, _, _ = self.three(rpc_ok=False, payout_busy=True)
+        state, _, _ = self.tick(state, rpc_ok=True, payout_busy=True)
+        self.assertIsNone(state['payout_rpc_wait_since'])
+
+    def test_finished_payout_does_not_delay_failed_rpc_recovery(self):
+        state, _, _ = self.three(rpc_ok=False, payout_busy=True)
+        self.assertEqual(self.tick(state, rpc_ok=False, payout_busy=False)[1], 'daemon')
 
     def test_startup_grace_prevents_restart_loop(self):
         self.assertIsNone(self.three(rpc_ok=False, pid_age_seconds=200)[1])

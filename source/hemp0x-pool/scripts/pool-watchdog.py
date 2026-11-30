@@ -20,12 +20,17 @@ def decide(snapshot, previous, now, limits):
         state = {'boot_id': snapshot['boot_id']}
     if state.get('pid') != snapshot['pid']:
         state.update(pid=snapshot['pid'], rpc_failures=0, pool_failures=0,
-                     memory_failures=0)
+                     memory_failures=0, payout_rpc_wait_since=None)
     active = snapshot['unit_state'] in ('active', 'failed')
     state['rpc_failures'] = state.get('rpc_failures', 0) + 1 if active and not snapshot['rpc_ok'] else 0
     state['pool_failures'] = state.get('pool_failures', 0) + 1 if active and snapshot['rpc_ok'] and not snapshot['pool_ok'] else 0
     high = snapshot['anonymous_bytes'] is not None and snapshot['anonymous_bytes'] >= limits['memory_bytes']
     state['memory_failures'] = state.get('memory_failures', 0) + 1 if active and high else 0
+    if active and not snapshot['rpc_ok'] and snapshot.get('payout_busy'):
+        if state.get('payout_rpc_wait_since') is None:
+            state['payout_rpc_wait_since'] = now
+    else:
+        state['payout_rpc_wait_since'] = None
     history = [t for t in state.get('restarts', []) if now - limits['window_seconds'] < t <= now]
     state['restarts'] = history
     action, reason = None, 'healthy'
@@ -44,6 +49,10 @@ def decide(snapshot, previous, now, limits):
     if action:
         if action == 'daemon' and snapshot['rpc_ok'] and snapshot.get('payout_busy'):
             return state, None, 'defer proactive restart while a recent payout is running'
+        # Wallet sends can hold Core locks longer than the RPC health timeout.
+        if (action == 'daemon' and state.get('payout_rpc_wait_since') is not None
+                and now - state['payout_rpc_wait_since'] < 300):
+            return state, None, 'bounded payout RPC grace before daemon recovery'
         if now - state.get('last_restart', 0) < limits['cooldown_seconds']:
             return state, None, 'restart cooldown'
         if len(history) >= limits['max_restarts']:
