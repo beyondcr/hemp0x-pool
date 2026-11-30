@@ -721,6 +721,7 @@ describe('payoutPlanner', () => {
     assert.equal(plan.blocksConsidered.length, 0);
     assert.ok(plan.warnings.some((w) => w.includes('zero')));
     assert.ok(plan.skipped.some((s) => s.block === 1600));
+    assert.equal((await ledger.getRun(plan.runId)).status, 'replaced');
   });
 
   it('handles empty block list', async () => {

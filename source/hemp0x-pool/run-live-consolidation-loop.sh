@@ -26,7 +26,9 @@ const { createRpcClient } = require('./rpcClient');
   const config = loadConfig();
   const minConfirmations = Number(config.consolidation?.minConfirmations || 100);
   const rpc = createRpcClient(config);
-  const utxos = await rpc('listunspent', [0, 9999999]);
+  const threshold = Number(process.env.HEMP0X_CONSOLIDATION_LARGE_BATCH_THRESHOLD || 700);
+  const sampleLimit = Math.min(10000, Math.max(701, Math.ceil(threshold) + 1));
+  const utxos = await rpc('listunspent', [minConfirmations, 9999999, [], false, { maximumCount: sampleLimit }]);
   const matureSpendable = utxos.filter((u) =>
     u.spendable !== false &&
     u.solvable !== false &&
@@ -36,6 +38,8 @@ const { createRpcClient } = require('./rpcClient');
     total: utxos.length,
     matureSpendable: matureSpendable.length,
     minConfirmations,
+    sampleLimit,
+    sampleCapped: utxos.length >= sampleLimit,
   }));
 })().catch((err) => {
   console.error(err.message || err);
@@ -58,7 +62,7 @@ run_cycle() {
   else
     max_inputs="$MAINTENANCE_BATCH_MAX_INPUTS"
   fi
-  log "mature_spendable_utxos=${mature} target=${TARGET_UTXOS} large_threshold=${LARGE_BATCH_THRESHOLD} max_inputs=${max_inputs}"
+  log "mature_spendable_utxos_sample=${mature} target=${TARGET_UTXOS} large_threshold=${LARGE_BATCH_THRESHOLD} max_inputs=${max_inputs}"
 
   if [ "$mature" -le "$TARGET_UTXOS" ]; then
     log "wallet is at or below target; skipping consolidation"
@@ -79,7 +83,7 @@ run_cycle() {
     )" || true
     printf '%s\n' "$output"
 
-    if printf '%s\n' "$output" | grep -q '"error": "payout_unresolved_batches"'; then
+    if printf '%s\n' "$output" | grep -Eq '"error": "payout_(unresolved_batches|active_runs)"'; then
       if [ "$attempt" -lt "$BLOCKED_RETRIES" ]; then
         log "payout batch is in created/broadcasting state; retrying in ${BLOCKED_RETRY_SECONDS}s"
         sleep "$BLOCKED_RETRY_SECONDS"

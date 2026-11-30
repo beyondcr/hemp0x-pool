@@ -32,6 +32,24 @@ describe('consolidationPlanner', () => {
     server.close();
   });
 
+  it('bounds mature UTXOs in Core instead of fetching the whole wallet', async () => {
+    let request;
+    const boundedRpc = async (method, params) => {
+      if (method === 'listunspent') request = params;
+      return rpc(method, params);
+    };
+    const plan = await planConsolidation({ rpc: boundedRpc, config, destinationAddress: POOL_ADDRESS });
+    assert.equal(request[0], config.consolidation.minConfirmations);
+    assert.deepEqual(request[4], { maximumCount: 2000 });
+    assert.equal(plan.candidateSampleCapped, true);
+    assert.ok(plan.totalCandidates <= 2000);
+    assert.ok(plan.warnings.some(w => w.includes('sample')));
+  });
+
+  it('rejects unbounded candidate options without an unlimited fallback', async () => {
+    await assert.rejects(planConsolidation({ rpc, config, destinationAddress: POOL_ADDRESS, maxCandidates: 0 }), /maxCandidates/);
+  });
+
   it('rejects missing destinationAddress', async () => {
     const noDestConfig = { ...config };
     noDestConfig.consolidation = { ...config.consolidation, destinationAddress: '' };

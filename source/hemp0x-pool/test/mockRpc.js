@@ -44,6 +44,7 @@ function createMockRpcWithUtxos(utxos) {
           const addresses = Array.isArray(p[2]) ? p[2] : (p[2] ? [p[2]] : []);
           if (addresses.length > 0) filtered = filtered.filter((u) => addresses.includes(u.address));
         }
+        if (p[4]?.maximumCount) filtered = filtered.slice(0, p[4].maximumCount);
         write(rpcOk(filtered.map(utxoToRpc)));
         return;
       }

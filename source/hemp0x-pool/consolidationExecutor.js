@@ -73,7 +73,7 @@ class ConsolidationExecutor {
   async _queryPayoutUnresolvedCount() {
     const row = await this._get(
       `SELECT COUNT(*) as cnt FROM payout_batches
-       WHERE status IN ('created','broadcasting')`
+       WHERE status IN ('created','broadcasting','broadcast_unknown')`
     );
     if (row && row.cnt > 0) return row.cnt;
     return 0;
@@ -236,6 +236,14 @@ class ConsolidationExecutor {
 
     if (!isP2PKHAddress(destinationAddress)) {
       return { ok: false, error: 'invalid_destination', detail: `Invalid destination address: ${destinationAddress}` };
+    }
+    if (plan.batches.some(batch => batch.destinationAddress !== destinationAddress)) {
+      return { ok: false, error: 'destination_mismatch', detail: 'Consolidation batch destination differs from the configured wallet destination' };
+    }
+
+    const destination = await this.rpc('validateaddress', [destinationAddress]);
+    if (destination?.ismine !== true || destination?.iswatchonly === true) {
+      return { ok: false, error: 'destination_not_owned', detail: 'Consolidation destination must belong to this spendable wallet' };
     }
 
     const balanceHemp = Number(await this.rpc('getbalance', [this.walletLabel]));

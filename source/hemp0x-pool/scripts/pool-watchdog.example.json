@@ -1,0 +1,12 @@
+{
+  "daemon_unit": "hemp0xd.service",
+  "cli": ["/usr/local/bin/hemp0x-cli", "-conf=/etc/hemp0x/hemp0x.conf", "-datadir=/var/lib/hemp0x"],
+  "stats_url": "http://127.0.0.1:8080/stats",
+  "stratum_host": "127.0.0.1",
+  "stratum_port": 3032,
+  "database": "/srv/hemp0x-pool/pool.db",
+  "pool_user": "hemp0xpool",
+  "pool_app": "hemp0x-pool",
+  "pm2_home": "/var/lib/hemp0x-pool/.pm2",
+  "pm2_binary": "/usr/bin/pm2"
+}

@@ -15,6 +15,7 @@ const { waitForRpcReady, isWarmupRpcError } = require('./rpcReady');
 const { initAdminRoutes } = require('./adminApi');
 const { installConsoleTimestamps } = require('./logger');
 const { nextJobId, rememberJob } = require('./stratumJobs');
+const { singleFlight } = require('./singleFlight');
 
 installConsoleTimestamps();
 
@@ -519,7 +520,7 @@ async function submitBlockWithRetry(rpcCall, blockHex, options = {}) {
     return { ok: false, error: lastError, attempts: retries + 1 };
 }
 
-async function updateBlockTemplate() {
+const updateBlockTemplate = singleFlight(async function () {
     try {
         const template = await rpc('getblocktemplate', [{}]);
         if (!template.target) template.target = bitsToTarget(template.bits);
@@ -539,7 +540,7 @@ async function updateBlockTemplate() {
             console.error("[ERROR] Failed to update block template:", sanitizeError(e));
         }
     }
-}
+});
 
 function buildJobForSocket(socket, clean, seedHash) {
     if (!currentTemplate) return;

@@ -177,6 +177,13 @@ async function main() {
   }
 
   if (args.process) {
+    if (args.live) {
+      const preflight = await executor._payoutPreflightLive();
+      if (!preflight.ok) {
+        console.log(JSON.stringify({ action: 'process', liveRequested: true, result: preflight }, null, 2));
+        return;
+      }
+    }
     const plan = await executor.createPlan({
       maxBatches: args.maxBatches,
       maxInputs: args.maxInputs,

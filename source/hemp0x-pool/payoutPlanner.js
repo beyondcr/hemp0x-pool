@@ -503,6 +503,12 @@ async function planPayout({
     detail: `Plan complete: ${blocksConsidered.length} blocks, ${minerCredits.length} miners, ${batches.length} batches`,
   });
 
+  if (blocksConsidered.length === 0 && batches.length === 0) {
+    await payoutLedger.updateRunStatus(runId, 'replaced');
+    await payoutLedger.createEvent({ runId, eventType: 'empty_plan_retired',
+      detail: 'Planning finished without payable source blocks; no payment made' });
+  }
+
   return {
     runId,
     generatedAt: new Date().toISOString(),

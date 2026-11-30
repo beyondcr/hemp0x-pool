@@ -70,6 +70,7 @@ function buildConfig(overrides = {}) {
 
 function liveRpc(handler) {
   return async (method, params) => {
+    if (method === 'validateaddress') return { ismine: true, iswatchonly: false };
     if (method === 'getbalance') return 1000000;
     return handler(method, params);
   };
@@ -77,6 +78,7 @@ function liveRpc(handler) {
 
 function rpcFromResponses(responses) {
   return async (method, params) => {
+    if (method === 'validateaddress') return { ismine: true, iswatchonly: false };
     if (method === 'getbalance') return 1000000;
     if (responses[method]) {
       const val = responses[method];

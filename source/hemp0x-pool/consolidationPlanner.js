@@ -17,7 +17,7 @@ const {
  * @param {string} [options.walletLabel] - For logging/reference only
  * @returns {Promise<object>} Dry-run plan object
  */
-async function planConsolidation({ rpc, config, destinationAddress, walletLabel, skipGateChecks }) {
+async function planConsolidation({ rpc, config, destinationAddress, walletLabel, skipGateChecks, maxCandidates = 2000 }) {
   const cc = config.consolidation;
   if (!cc) {
     throw new Error('consolidation config section is missing');
@@ -44,7 +44,10 @@ async function planConsolidation({ rpc, config, destinationAddress, walletLabel,
   const maxTxSizeBytes = cc.maxTxSizeBytes ?? 80000;
   const reservePolicy = cc.reservePolicy || {};
 
-  const rpcUtxos = await rpc('listunspent', [0, 9999999]);
+  if (!Number.isSafeInteger(maxCandidates) || maxCandidates < 1 || maxCandidates > 10000) {
+    throw new Error('maxCandidates must be an integer between 1 and 10000');
+  }
+  const rpcUtxos = await rpc('listunspent', [minConfirmations, 9999999, [], false, { maximumCount: maxCandidates }]);
 
   const rawUtxos = rpcUtxos.map((u) => ({
     txid: u.txid,
@@ -100,6 +103,9 @@ async function planConsolidation({ rpc, config, destinationAddress, walletLabel,
 
   const toConsolidate = sorted.filter((u) => !reserveSet.has(`${u.txid}:${u.vout}`));
   const warnings = [];
+  if (rpcUtxos.length >= maxCandidates) {
+    warnings.push(`Candidate scan capped at ${maxCandidates} UTXOs; counts and projections refer to this sample, not the entire wallet`);
+  }
 
   if (toConsolidate.length === 0) {
     warnings.push('No UTXOs available for consolidation after reserve exclusion.');
@@ -203,6 +209,8 @@ async function planConsolidation({ rpc, config, destinationAddress, walletLabel,
       reservePolicy,
     },
     totalCandidates: candidates.length,
+    candidateLimit: maxCandidates,
+    candidateSampleCapped: rpcUtxos.length >= maxCandidates,
     reserved: reservedCount,
     reservedSats,
     batches: planBatches,

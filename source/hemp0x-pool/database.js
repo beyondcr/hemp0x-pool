@@ -373,10 +373,27 @@ class DatabaseManager {
         });
     }
 
-    getUnpaidConfirmedBlocks() {
+    getUnpaidConfirmedBlocks({ limit, minHeight, payoutAddress } = {}) {
+        const conditions = ["status = 'confirmed'", 'paid = 0', "mode = 'pool'"];
+        const params = [];
+        if (minHeight !== undefined) {
+            if (!Number.isSafeInteger(minHeight) || minHeight < 0) throw new Error('Invalid minimum payout height');
+            conditions.push('height > ?');
+            params.push(minHeight);
+        }
+        if (payoutAddress !== undefined) {
+            conditions.push('payout_address = ?');
+            params.push(payoutAddress);
+        }
+        let suffix = '';
+        if (limit !== undefined) {
+            if (!Number.isSafeInteger(limit) || limit < 1 || limit > 5000) throw new Error('Invalid payout block limit');
+            suffix = ' LIMIT ?';
+            params.push(limit);
+        }
         return this.all(
-            "SELECT * FROM blocks WHERE status = 'confirmed' AND paid = 0 AND mode = 'pool' ORDER BY height ASC",
-            [],
+            `SELECT * FROM blocks WHERE ${conditions.join(' AND ')} ORDER BY height ASC${suffix}`,
+            params,
             'getUnpaidConfirmedBlocks'
         );
     }

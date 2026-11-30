@@ -119,7 +119,10 @@ async function createPayoutPlan({ db, ledger, config, maxBlocks }) {
   if (epoch && epoch.wallet_address !== config.pool.wallet) {
     throw new Error('Pool wallet does not match the active payout epoch');
   }
-  const unpaidBlocks = await db.getUnpaidConfirmedBlocks();
+  const unpaidBlocks = await db.getUnpaidConfirmedBlocks({
+    limit: maxBlocks,
+    ...(epoch ? { minHeight: epoch.start_height, payoutAddress: epoch.wallet_address } : {}),
+  });
   const blocks = epoch
     ? unpaidBlocks.filter((block) => block.height > epoch.start_height)
     : unpaidBlocks;

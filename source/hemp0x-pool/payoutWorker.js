@@ -485,6 +485,7 @@ class PayoutWorker {
    */
   async processActiveRuns() {
     const status = this.getAutomationStatus();
+    if (status.liveCapable) await this.ledger.retireEmptyPlannedRuns();
     const plannedRuns = await this.ledger.getRunsByStatus('planned');
     const broadcastingRuns = await this.ledger.getRunsByStatus('broadcasting');
     const runs = [...plannedRuns, ...broadcastingRuns].sort((a, b) => a.id - b.id);

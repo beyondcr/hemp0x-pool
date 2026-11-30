@@ -34,7 +34,112 @@ pm2 logs hemp0x-confirmations
 pm2 logs hemp0x-pool-payouts
 ```
 
+## Automatic Recovery
+
+An optional local watchdog checks authenticated daemon RPC, pool statistics, the
+Stratum subscription response, and daemon anonymous memory every minute. It
+defaults to observation only; `--apply` explicitly enables recovery.
+
+Install from the pool directory after adjusting the example's paths, account,
+ports, database and PM2 executable (`command -v pm2`):
+
+```bash
+sudo install -o root -g root -m 755 scripts/pool-watchdog.py /usr/local/sbin/hemp0x-pool-watchdog
+sudo install -o root -g root -m 600 scripts/pool-watchdog.example.json /etc/hemp0x-pool-watchdog.json
+sudoedit /etc/hemp0x-pool-watchdog.json
+sudo python3 /usr/local/sbin/hemp0x-pool-watchdog --config /etc/hemp0x-pool-watchdog.json
+sudo install -o root -g root -m 644 scripts/hemp0x-pool-watchdog.service scripts/hemp0x-pool-watchdog.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now hemp0x-pool-watchdog.timer
+sudo systemctl start hemp0x-pool-watchdog.service
+```
+
+Recovery policy:
+
+- Three consecutive failed checks are required before restarting a service.
+- A healthy daemon with failed HTTP or Stratum probes restarts only the main pool.
+- Repeated RPC failures or anonymous memory at or above 7 GiB request a graceful
+  daemon restart. The pool stops first and resumes when RPC is ready again.
+- New daemon processes receive 15 minutes to finish RPC startup. Zero miners or
+  an unchanged block height alone do not trigger restarts.
+- A 15-minute cooldown and a maximum of six recovery attempts per six hours
+  prevent rapid restart loops. Exhaustion is recorded in the journal and requires
+  operator review; this is not a substitute for monitoring.
+- Proactive memory restarts defer while a recent payout lock is present. A lock
+  older than ten minutes does not indefinitely prevent recovery. This is an
+  advisory check, not an atomic lock against a new payout starting.
+- Payout and consolidation workers are not restarted or modified. If daemon
+  interruption leaves an ambiguous broadcast, the payout worker's fail-closed
+  behavior still requires reconciliation. The watchdog never replays it.
+
+These memory thresholds suit a 12 GiB host, not every installation. Review the
+policy constants before enabling it elsewhere. A separate systemd memory ceiling
+can protect the host if proactive recovery cannot run. For example, on a host
+with at least 12 GiB RAM and adequate headroom for its other services:
+
+```bash
+sudo systemctl set-property hemp0xd.service MemoryMax=10G
+```
+
+The ceiling includes cgroup-accounted memory, not just anonymous memory, and can
+cause an abrupt daemon OOM termination. Keep `Restart=on-failure` and
+`OOMPolicy=stop` on the daemon unit. It is a last-resort host safeguard, not a
+memory-leak fix. Reassess both thresholds for larger wallets or other workloads.
+
+Check health and recovery history:
+
+```bash
+systemctl status hemp0x-pool-watchdog.timer
+journalctl -u hemp0x-pool-watchdog.service --since today
+```
+
+Disable the timer **before** planned pool maintenance, daemon troubleshooting, or
+wallet rotation, so it does not undo an intentional stop:
+
+```bash
+sudo systemctl stop hemp0x-pool-watchdog.timer
+sudo systemctl stop hemp0x-pool-watchdog.service
+# Perform maintenance, then re-enable checks.
+sudo systemctl start hemp0x-pool-watchdog.timer
+```
+
+Root-owned state in `/var/lib/hemp0x-pool-watchdog` preserves the recovery budget.
+Do not delete it to conceal repeated failures. This mechanism does not reboot the
+host, change consensus, clear ledgers, or rotate wallets. Investigate continuing
+memory growth even if restarts restore service.
+
 ## Database
+
+### Empty Payout Plans
+
+Live payout cycles retire a `planned` run older than 15 minutes only if its
+amounts and counts are all zero, its height range is empty, it has no source
+credits, immutable claims or batches, and it has no live run lock. Such a run
+becomes `replaced` with an `empty_plan_retired` event. Nothing is deleted or paid.
+Successful planning with no eligible source blocks closes the empty run directly.
+
+Any run with financial records remains protected. Do not clear source claims or
+reset a payout ledger to bypass a partially built plan or an ambiguous broadcast.
+Investigate that state separately; automatic retirement is deliberately limited
+to plans with no financial content.
+
+### Bounded Wallet Scans
+
+The consolidation loop samples at most 701 mature outputs under its default
+thresholds to select a batch size. Consolidation planning requests at most 2,000
+candidates. These limits are applied inside Core's `listunspent` RPC using
+`query_options.maximumCount`, not by fetching the full wallet and slicing it in
+JavaScript. A capped sample is not the full wallet UTXO count or balance.
+
+Use Core Next binaries that support these query options. An unsupported option
+must fail rather than fall back to an unlimited scan. Planning checks payout
+blockers before scanning, and unresolved `broadcast_unknown` batches also block
+live consolidation. Consolidation verifies that the configured destination is
+spendable by this wallet and that every batch uses that destination.
+
+Catch-up payouts retain the configured block and amount limits. A backlog can
+take multiple cycles to clear. Reserve calculations must exclude unpaid miner
+rewards; a large wallet balance alone is not an operating reserve.
 
 - SQLite file: `pool.db`
 - WAL mode is enabled for better write throughput.

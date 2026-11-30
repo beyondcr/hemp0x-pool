@@ -1,0 +1,11 @@
+[Unit]
+Description=Check Hemp0x pool health every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=60s
+AccuracySec=5s
+Unit=hemp0x-pool-watchdog.service
+
+[Install]
+WantedBy=timers.target

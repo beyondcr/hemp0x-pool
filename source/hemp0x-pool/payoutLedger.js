@@ -113,6 +113,38 @@ class PayoutLedger {
         return this._all('SELECT * FROM payout_runs WHERE status = ? ORDER BY id ASC', [status]);
     }
 
+    async retireEmptyPlannedRuns({ now = Date.now(), graceMs = 900000 } = {}) {
+        if (!Number.isSafeInteger(now) || !Number.isSafeInteger(graceMs) || graceMs < 0) {
+            throw new Error('Invalid empty-run retirement deadline');
+        }
+        const schema = await this._get("SELECT name FROM sqlite_master WHERE type='table' AND name='payout_source_claims'");
+        if (!schema) return [];
+        const predicate = `status='planned' AND created_at<=?
+            AND total_blocks=0 AND total_miners=0 AND total_amount_sats=0
+            AND fee_amount_sats=0 AND net_amount_sats=0
+            AND block_height_start IS NULL AND block_height_end IS NULL
+            AND NOT EXISTS (SELECT 1 FROM payout_block_credits c WHERE c.run_id=payout_runs.id)
+            AND NOT EXISTS (SELECT 1 FROM payout_source_claims c WHERE c.run_id=payout_runs.id)
+            AND NOT EXISTS (SELECT 1 FROM payout_batches b WHERE b.run_id=payout_runs.id)
+            AND NOT EXISTS (SELECT 1 FROM process_locks l
+                WHERE l.lock_name='payout_run_' || payout_runs.id AND (l.expires_at IS NULL OR l.expires_at>?))`;
+        const candidates = await this._all(`SELECT id FROM payout_runs WHERE ${predicate}`, [now - graceMs, now]);
+        const retired = [];
+        for (const { id } of candidates) {
+            // Recheck every condition atomically; never release a source claim.
+            const result = await this._run(
+                `UPDATE payout_runs SET status='replaced', completed_at=? WHERE id=? AND ${predicate}`,
+                [now, id, now - graceMs, now]
+            );
+            if (result.changes) {
+                retired.push(id);
+                await this.createEvent({ runId: id, eventType: 'empty_plan_retired',
+                    detail: 'Retired abandoned zero-value plan with no source credits, claims or batches; no payment made' });
+            }
+        }
+        return retired;
+    }
+
     async updateRunStatus(runId, newStatus, errorText = null) {
         this._validateStatus(newStatus);
         const updates = { status: newStatus };
@@ -170,9 +202,11 @@ class PayoutLedger {
         const result = await this._run(
             `INSERT INTO payout_block_credits
                 (run_id, height, hash, finder, mode, reward_sats, fee_deducted_sats, finder_bonus_sats, remainder_sats, miner_count)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [runId, height, hash, finder, mode || 'pool', rewardSats, feeDeductedSats, finderBonusSats, remainderSats, minerCount || 0]
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+             WHERE EXISTS (SELECT 1 FROM payout_runs WHERE id=? AND status='planned')`,
+            [runId, height, hash, finder, mode || 'pool', rewardSats, feeDeductedSats, finderBonusSats, remainderSats, minerCount || 0, runId]
         );
+        if (!result.changes) throw new Error('Payout run is no longer available for planning');
         return this._get('SELECT * FROM payout_block_credits WHERE id = ?', [result.lastID]);
     }
 
