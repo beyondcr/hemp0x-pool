@@ -144,6 +144,29 @@ Catch-up payouts retain the configured block and amount limits. A backlog can
 take multiple cycles to clear. Reserve calculations must exclude unpaid miner
 rewards; a large wallet balance alone is not an operating reserve.
 
+### Wallet RPC Contention
+
+Large wallet histories can make `sendmany` hold Core's chain lock long enough
+to delay template refresh and block submission. Compare timeout timestamps
+with payout broadcasts before changing RPC thread counts or timeouts.
+
+Payout RPC pacing leaves its configured delay after a call completes, including
+slow wallet sends. `sendmany` transport failures remain ambiguous and must never
+be automatically retried.
+
+If amount limits split a catch-up run into many sends, operators can increase
+both `payout.maxPayoutBatchAmountSats` and `payout.maxPayoutPerAddressSats` while
+retaining the cycle's block limit and reward conservation checks. For example,
+500 blocks with 10 HEMP rewards total 5,000 HEMP (500,000,000,000 satoshis),
+before transaction fees included in coinbase rewards. Equal limits of that
+size typically reduce repeated wallet scans substantially. This is not a
+universal default: check UTXO sizes, transaction size limits, and the first live
+batch before adopting it. Existing planned batches are not rewritten.
+
+Batch sizing mitigates repeated scans; it does not remove Core's wallet locks
+or establish that a block with a timed-out response was rejected. Persistent
+submission stalls require a Core wallet performance review.
+
 - SQLite file: `pool.db`
 - WAL mode is enabled for better write throughput.
 - If the pool runs long-term, periodically archive or prune paid shares.

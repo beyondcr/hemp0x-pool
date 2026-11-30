@@ -66,7 +66,7 @@ function isSafeToRetry(method) {
  *
  * @param {function} baseRpc - The underlying (method, params) => Promise RPC caller
  * @param {object} [options]
- * @param {number} [options.delayMs=500] - Minimum ms between consecutive RPC calls
+ * @param {number} [options.delayMs=500] - Minimum ms from completion to the next RPC call
  * @param {number} [options.maxRetries=2] - Max retries for transient errors on safe methods
  * @param {number} [options.backoffMs=2000] - Base backoff in ms (doubled each retry)
  * @param {function} [options.logger] - Optional logger (defaults to console)
@@ -120,6 +120,9 @@ function createPacedRpc(baseRpc, options = {}) {
             `[payoutRpcPacing] Transient RPC error on ${method} exhausted ${maxRetries + 1} attempts: ${err.message}`
           );
         }
+      } finally {
+        // Slow wallet calls must still leave a gap for mining RPCs afterward.
+        lastCallTime = Date.now();
       }
     }
 

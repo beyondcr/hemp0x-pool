@@ -495,6 +495,41 @@ describe('payoutPlanner', () => {
   // Batch splitting by total amount
   // ---------------------------------------------------------------------------
 
+  it('larger configured batches preserve every miner entitlement while reducing wallet sends', async () => {
+    const blocks = makeBlocks(500, { reward: 10 });
+    const miners = [ADDR.finderA, ADDR.miner1, ADDR.miner2];
+    async function planWithLimit(limit) {
+      const config = buildConfig();
+      config.pool.fee = 0;
+      config.payout.maxPayoutBatchAmountSats = limit;
+      config.payout.maxPayoutPerAddressSats = limit;
+      return planPayout({
+        blocks,
+        getActiveMinersForBlock: async () => miners,
+        getMinersForBlockWindow: async () => miners,
+        config,
+        payoutLedger: ledger,
+        minPayoutSats: 0,
+      });
+    }
+    function entitlements(plan) {
+      const result = {};
+      for (const batch of plan.batches) {
+        for (const output of batch.outputs) {
+          result[output.address] = (result[output.address] || 0) + output.amountSats;
+        }
+      }
+      return result;
+    }
+    const small = await planWithLimit(50000000000);
+    const large = await planWithLimit(500000000000);
+    assert.deepEqual(entitlements(large), entitlements(small));
+    assert.equal(large.batches.length, 1);
+    assert.ok(small.batches.length > large.batches.length);
+    assert.equal(large.batches[0].totalSats, 500000000000);
+    assert.equal(large.batches[0].outputCount, 3);
+  });
+
   it('splits batches when total amount exceeds maxPayoutBatchAmountSats', async () => {
     const config = buildConfig();
     config.payout.maxPayoutBatchAmountSats = 5000000000; // 50 HEMP (low enough for splitting)

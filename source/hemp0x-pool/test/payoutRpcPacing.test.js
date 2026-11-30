@@ -172,6 +172,24 @@ describe('createPacedRpc', () => {
     assert.ok(timestamps[2] - timestamps[1] >= 40, `Gap 1-2: ${timestamps[2] - timestamps[1]}ms`);
   });
 
+  it('leaves a recovery gap after a slow wallet send', async () => {
+    let completedAt;
+    let nextStartedAt;
+    const rpc = createPacedRpc(async (method) => {
+      if (method === 'sendmany') {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        completedAt = Date.now();
+      } else {
+        nextStartedAt = Date.now();
+      }
+      return 'ok';
+    }, { delayMs: 40, maxRetries: 0 });
+    await rpc('sendmany');
+    await rpc('getblockcount');
+    assert.ok(nextStartedAt - completedAt >= 30,
+      `Post-send recovery gap was ${nextStartedAt - completedAt}ms`);
+  });
+
   it('logs warnings on transient retry', async () => {
     const warnings = [];
     const logger = { warn: (msg) => warnings.push(msg) };
